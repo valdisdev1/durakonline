@@ -8,13 +8,19 @@ declare global {
 }
 
 function connectionString() {
-  const url =
-    process.env.DATABASE_URL ||
-    process.env.POSTGRES_URL ||
-    process.env.POSTGRES_PRISMA_URL ||
-    process.env.DATABASE_URL_UNPOOLED;
-  if (!url) throw new Error("DATABASE_URL is not set. See .env.example");
-  return url;
+  const env = process.env;
+  const exact = env.DATABASE_URL || env.POSTGRES_URL || env.POSTGRES_PRISMA_URL || env.DATABASE_URL_UNPOOLED || env.POSTGRES_URL_NON_POOLING;
+  if (exact) return exact;
+  // Vercel storage integrations can add a custom prefix (e.g. STORAGE_DATABASE_URL, NEON_POSTGRES_URL).
+  // Prefer pooled URLs, then fall back to any postgres:// value whose name looks like a database URL.
+  const keys = Object.keys(env).filter((k) => env[k] && /^postgres(ql)?:\/\//.test(env[k]!));
+  const rank = (k: string) =>
+    /_DATABASE_URL$/.test(k) ? 0 : /_POSTGRES_URL$/.test(k) ? 1 : /PRISMA_URL$/.test(k) ? 2 : /(UNPOOLED|NON_POOLING)$/.test(k) ? 3 : 4;
+  const best = keys.sort((a, b) => rank(a) - rank(b))[0];
+  if (best) return env[best]!;
+  throw new Error(
+    "DATABASE_URL is not set. Connect a Postgres database to this Vercel project (for the right environment) and redeploy. See .env.example",
+  );
 }
 
 export function pool(): Pool {
