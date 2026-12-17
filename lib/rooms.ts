@@ -1,4 +1,5 @@
 import type { PoolClient } from "pg";
+import { after } from "next/server";
 import { query, tx } from "./db";
 import { hashPassword, randomId, secureRng, verifyPassword } from "./auth";
 import {
@@ -296,39 +297,136 @@ export async function joinRoom(id: string, tokenHash: string, rawName: unknown, 
   });
 }
 
-export async function getRoomView(id: string, tokenHash: string | null): Promise<RoomView> {
-  const rows = await query<RoomRow>("SELECT * FROM rooms WHERE id = $1", [id]);
-  const row = rows[0];
+export interface LongPoll {
+  since: number;
+  maxMs: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Returns the room as seen by the caller. With `wait`, holds the request until the
+ * room's version moves past `wait.since` (long polling) and answers from that same
+ * query, so a change costs a single database round trip to deliver.
+ */
+export async function getRoomView(id: string, tokenHash: string | null, wait?: LongPoll): Promise<RoomView> {
+  let row = wait ? await waitForRow(id, wait) : undefined;
+  if (!row) row = (await query<RoomRow>("SELECT * FROM rooms WHERE id = $1", [id]))[0];
   if (!row) throw new HttpError(404, "Room not found");
   const me = findMember(row, tokenHash);
-  if (me) {
-    const seen = row.presence?.[me.id] ?? 0;
-    if (Date.now() - seen > 8_000) {
-      row.presence = { ...row.presence, [me.id]: Date.now() };
-      // Presence lives outside the versioned state so it never causes write conflicts.
-      await query(`UPDATE rooms SET presence = presence || $2::jsonb WHERE id = $1`, [id, JSON.stringify({ [me.id]: Date.now() })]);
-    }
+  if (me && Date.now() - (row.presence?.[me.id] ?? 0) > 8_000) {
+    row.presence = { ...row.presence, [me.id]: Date.now() };
+    // Presence lives outside the versioned state, and is written after the response is sent.
+    const patch = JSON.stringify({ [me.id]: Date.now() });
+    after(() => query(`UPDATE rooms SET presence = presence || $2::jsonb WHERE id = $1`, [id, patch]).catch(() => {}));
   }
   return buildView(row, me);
 }
 
-/**
- * Long-poll helper: waits until the room's version moves past `since` (or the
- * room disappears), checking a tiny indexed query every `intervalMs`.
- * Returns early on timeout or when the client disconnects.
- */
-export async function waitForChange(id: string, since: number, maxMs: number, signal?: AbortSignal, intervalMs = 200) {
+const LONG_POLL_INTERVAL_MS = 150;
+
+/** Polls until the version changes; the big `state` column is only transferred when it has. */
+async function waitForRow(id: string, { since, maxMs, signal }: LongPoll): Promise<RoomRow | undefined> {
   const deadline = Date.now() + maxMs;
   while (Date.now() < deadline && !signal?.aborted) {
-    const rows = await query<{ version: number }>("SELECT version FROM rooms WHERE id = $1", [id]);
-    if (!rows[0] || rows[0].version !== since) return;
-    await new Promise((r) => setTimeout(r, intervalMs));
+    const rows = await query<RoomRow>(
+      `SELECT id, name, password_hash, settings, presence, status, player_count, version, created_at, updated_at,
+              CASE WHEN version <> $2 THEN state END AS state
+       FROM rooms WHERE id = $1`,
+      [id, since],
+    );
+    if (!rows[0]) return undefined; // deleted: the caller's fallback query reports 404
+    if (rows[0].state) return rows[0];
+    await new Promise((r) => setTimeout(r, LONG_POLL_INTERVAL_MS));
   }
+  return undefined;
 }
 
 export type RoomAction = Action | { type: "start" } | { type: "leave" } | { type: "kick"; playerId: string };
 
+const GAME_MOVES = new Set(["attack", "defend", "transfer", "take", "pass"]);
+
+/**
+ * Fast path for in-game moves: one read, then one atomic statement that saves the room
+ * (only if nobody else changed it meanwhile), the move history and the game record.
+ * Two database round trips per move instead of ~8 with an explicit transaction.
+ */
+async function gameMove(id: string, tokenHash: string | null, action: Action): Promise<RoomView> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const row = (await query<RoomRow>("SELECT * FROM rooms WHERE id = $1", [id]))[0];
+    if (!row) throw new HttpError(404, "Room not found");
+    const me = findMember(row, tokenHash);
+    if (!me) throw new HttpError(403, "You are not in this room");
+    const s = row.state;
+    if (!s.game || !gameActive(s) || !s.gameId) throw new HttpError(409, "No game in progress");
+    let result;
+    try {
+      result = applyAction(s.game, me.id, action);
+    } catch (e) {
+      if (e instanceof GameError) throw new HttpError(400, e.message);
+      throw e;
+    }
+    const game = result.state;
+    s.game = game;
+    appendLog(s, result.events);
+    const finished = game.phase === "finished";
+    const loserName = finished && game.loser ? nameOf(s, game.loser) ?? null : null;
+    if (finished) s.lastResult = { gameId: s.gameId, status: "finished", loserName, reason: null, endedAt: Date.now() };
+    const events = result.events.map((e) => ({
+      seq: e.seq,
+      type: e.type,
+      player_id: e.playerId ?? null,
+      player_name: nameOf(s, e.playerId) ?? null,
+      data: e,
+    }));
+
+    const saved = await query<{ version: number }>(
+      `WITH upd AS (
+         UPDATE rooms SET state = $3::jsonb, status = $4, version = version + 1, updated_at = now()
+         WHERE id = $1 AND version = $2
+         RETURNING version
+       ), ev AS (
+         INSERT INTO game_events (game_id, seq, type, player_id, player_name, data, hands, table_state, deck_count)
+         SELECT $5, e.seq, e.type, e.player_id, e.player_name, e.data, $6::jsonb, $7::jsonb, $8
+         FROM upd, jsonb_to_recordset($9::jsonb) AS e(seq int, type text, player_id text, player_name text, data jsonb)
+       ), gm AS (
+         UPDATE games SET
+           move_count = $10,
+           status     = CASE WHEN $11::boolean THEN 'finished' ELSE status END,
+           loser_id   = CASE WHEN $11::boolean THEN $12 ELSE loser_id END,
+           loser_name = CASE WHEN $11::boolean THEN $13 ELSE loser_name END,
+           end_reason = CASE WHEN $11::boolean THEN $14 ELSE end_reason END,
+           ended_at   = CASE WHEN $11::boolean THEN now() ELSE ended_at END
+         FROM upd WHERE games.id = $5
+       )
+       SELECT version FROM upd`,
+      [
+        id,
+        row.version,
+        JSON.stringify(s),
+        finished ? "waiting" : "playing",
+        s.gameId,
+        JSON.stringify(game.hands),
+        JSON.stringify(game.table),
+        game.deck.length,
+        JSON.stringify(events),
+        game.seq,
+        finished,
+        finished ? game.loser : null,
+        loserName,
+        finished ? (game.loser ? "durak decided" : "draw") : null,
+      ],
+    );
+    if (saved[0]) {
+      row.version = saved[0].version;
+      return buildView(row, me);
+    }
+    // Someone else changed the room between our read and write: re-read and re-validate.
+  }
+  throw new HttpError(409, "The game is busy — try again");
+}
+
 export async function roomAction(id: string, tokenHash: string | null, action: RoomAction): Promise<RoomView | null> {
+  if (GAME_MOVES.has(action.type)) return gameMove(id, tokenHash, action as Action);
   return tx(async (c) => {
     const row = await lockRoom(c, id);
     const me = findMember(row, tokenHash);
@@ -384,28 +482,8 @@ export async function roomAction(id: string, tokenHash: string | null, action: R
         removePlayer(row, target.id);
         break;
       }
-      default: {
-        if (!s.game || !gameActive(s) || !s.gameId) throw new HttpError(409, "No game in progress");
-        let result;
-        try {
-          result = applyAction(s.game, me.id, action as Action);
-        } catch (e) {
-          if (e instanceof GameError) throw new HttpError(400, e.message);
-          throw e;
-        }
-        s.game = result.state;
-        appendLog(s, result.events);
-        await recordEvents(c, s.gameId, s, result.state, result.events);
-        if (result.state.phase === "finished") {
-          const loserName = result.state.loser ? nameOf(s, result.state.loser) ?? null : null;
-          await c.query(
-            `UPDATE games SET status = 'finished', loser_id = $2, loser_name = $3, ended_at = now(),
-               end_reason = $4 WHERE id = $1`,
-            [s.gameId, result.state.loser, loserName, result.state.loser ? "durak decided" : "draw"],
-          );
-          s.lastResult = { gameId: s.gameId, status: "finished", loserName, reason: null, endedAt: Date.now() };
-        }
-      }
+      default:
+        throw new HttpError(400, "Unknown action");
     }
     await saveRoom(c, row);
     row.version += 1;

@@ -23,6 +23,15 @@ function connectionString() {
   );
 }
 
+/** Hostname of the configured database (no credentials), for diagnostics. */
+export function databaseHost(): string {
+  try {
+    return new URL(connectionString()).hostname;
+  } catch {
+    return "unknown";
+  }
+}
+
 export function pool(): Pool {
   if (!globalThis.__durakPool) {
     const url = connectionString();
@@ -30,8 +39,9 @@ export function pool(): Pool {
     globalThis.__durakPool = new Pool({
       connectionString: url,
       // Serverless: keep the pool tiny, the provider's pooler does the rest.
-      max: 3,
-      idleTimeoutMillis: 10_000,
+      max: 5,
+      // Keep connections warm between moves: opening a new TLS connection costs several round trips.
+      idleTimeoutMillis: 60_000,
       ssl: local ? undefined : { rejectUnauthorized: false },
     });
   }

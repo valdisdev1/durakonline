@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, usePolling } from "@/lib/client";
 import { AdminGate, adminLogout, fmtDuration, fmtTime } from "@/components/AdminGate";
@@ -70,6 +70,7 @@ function Dashboard() {
           <span className="chip">{stats.abandoned} abandoned</span>
         </div>
       )}
+      <SpeedCheck />
       <div className="tabs">
         <button className={`tab ${tab === "rooms" ? "active" : ""}`} onClick={() => setTab("rooms")}>
           Live rooms
@@ -80,6 +81,71 @@ function Dashboard() {
       </div>
       {tab === "rooms" ? <RoomsTab onStats={setStats} /> : <GamesTab />}
     </main>
+  );
+}
+
+interface Diagnostics {
+  functionRegion: string;
+  databaseRegion: string | null;
+  databaseHost: string;
+  firstQueryMs: number;
+  roundTripMs: number;
+  suggestedFunctionRegion: string | null;
+  mismatch: boolean;
+  estimatedMoveDelayMs: number;
+}
+
+/** Shows where the server and database run and how long a database round trip takes. */
+function SpeedCheck() {
+  const [d, setD] = useState<Diagnostics | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    setBusy(true);
+    try {
+      setD(await api<Diagnostics>("/api/admin/diagnostics"));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  useEffect(() => {
+    run();
+  }, []);
+  const slow = !!d && d.roundTripMs > 20;
+  return (
+    <section className="panel stack" style={{ marginBottom: 16, gap: 8 }}>
+      <div className="spread">
+        <h3 style={{ margin: 0 }}>Speed check</h3>
+        <button className="btn small" disabled={busy} onClick={run}>
+          {busy ? "Measuring…" : "Measure again"}
+        </button>
+      </div>
+      {error && <div className="error">{error}</div>}
+      {d && (
+        <>
+          <div className="row small">
+            <span className="chip">server region: {d.functionRegion}</span>
+            <span className="chip">database: {d.databaseRegion ?? d.databaseHost}</span>
+            <span className={`chip ${slow ? "red" : "green"}`}>database round trip: {d.roundTripMs} ms</span>
+            <span className={`chip ${d.estimatedMoveDelayMs > 300 ? "red" : "green"}`}>≈ {d.estimatedMoveDelayMs} ms until a move shows on other screens</span>
+          </div>
+          {d.mismatch && (
+            <div className="error">
+              The server runs in <b>{d.functionRegion}</b> but the database is in <b>{d.databaseRegion}</b>, so every query travels between them.
+              In Vercel, open Settings → Functions → Function Region, choose <b>{d.suggestedFunctionRegion}</b>, then redeploy.
+            </div>
+          )}
+          {!d.mismatch && slow && (
+            <div className="notice small">
+              Database round trips are slow. Make sure the Vercel function region is the one closest to the database region, then redeploy.
+            </div>
+          )}
+        </>
+      )}
+    </section>
   );
 }
 
