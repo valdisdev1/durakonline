@@ -19,22 +19,29 @@ export default function RoomPage() {
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<CardCode | null>(null);
   const versionRef = useRef(0);
+  const pendingRef = useRef(0); // actions in flight; their optimistic view must not be overwritten
 
   const accept = (v: RoomView) => {
-    if (v.room.version < versionRef.current) return; // stale poll response
+    const cur = versionRef.current;
+    if (v.room.version < cur) return; // stale poll response
+    if (v.room.version === cur && pendingRef.current > 0) return; // would undo an optimistic move
     versionRef.current = v.room.version;
     setView(v);
   };
 
   usePolling(
     async () => {
+      // Long poll: the server holds the request until the room changes (or ~15 s pass).
+      // A hidden tab does a plain fetch instead, every few seconds.
+      const since = versionRef.current && !document.hidden ? `?since=${versionRef.current}` : "";
       try {
-        accept(await api<RoomView>(`/api/rooms/${id}`));
+        accept(await api<RoomView>(`/api/rooms/${id}${since}`));
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404) setNotFound(true);
+        if (e instanceof ApiError && e.status === 404) return setNotFound(true);
+        throw e;
       }
     },
-    () => (view?.room.status === "playing" ? 1200 : 2500),
+    (failed) => (failed ? 2000 : 30),
     [id],
   );
 
@@ -46,13 +53,25 @@ export default function RoomPage() {
   async function act(body: Record<string, unknown>) {
     setBusy(true);
     setError(null);
+    pendingRef.current += 1;
+    // Show the move straight away; the server's answer replaces this a moment later.
+    setView((v) => (v ? optimistic(v, body) : v));
+    setSelected(null);
     try {
       const r = await api<RoomView | { left: true }>(`/api/rooms/${id}/action`, { body });
+      pendingRef.current -= 1;
       if ("left" in r) return router.push("/");
       accept(r);
-      setSelected(null);
     } catch (e) {
+      pendingRef.current -= 1;
       setError((e as Error).message);
+      // Undo the optimistic move by reloading the real state.
+      api<RoomView>(`/api/rooms/${id}`)
+        .then((v) => {
+          versionRef.current = v.room.version;
+          setView(v);
+        })
+        .catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -128,6 +147,35 @@ export default function RoomPage() {
       </div>
     </main>
   );
+}
+
+/** Predicts the visible result of our own move so it appears without waiting for the server. */
+function optimistic(v: RoomView, body: Record<string, unknown>): RoomView {
+  const g = v.game;
+  if (!g || g.phase === "finished") return v;
+  const card = body.card as CardCode | undefined;
+  const noMoves = { attack: [], defend: {}, transfer: [], take: false, pass: false };
+  const me = v.me?.id;
+  const withoutCard = () => g.myHand.filter((c) => c !== card);
+  const handCounts = me && card ? { ...g.handCounts, [me]: g.handCounts[me] - 1 } : g.handCounts;
+  switch (body.type) {
+    case "attack":
+    case "transfer":
+      if (!card) return v;
+      return { ...v, game: { ...g, myHand: withoutCard(), handCounts, table: [...g.table, { a: card, d: null }], moves: noMoves } };
+    case "defend": {
+      const t = body.target as number;
+      if (!card || !g.table[t]) return v;
+      const table = g.table.map((p, i) => (i === t ? { ...p, d: card } : p));
+      return { ...v, game: { ...g, myHand: withoutCard(), handCounts, table, moves: noMoves } };
+    }
+    case "take":
+      return { ...v, game: { ...g, phase: "taking", moves: noMoves } };
+    case "pass":
+      return { ...v, game: { ...g, passed: me ? [...g.passed, me] : g.passed, moves: noMoves } };
+    default:
+      return v;
+  }
 }
 
 // ------------------------------------------------------------------ join

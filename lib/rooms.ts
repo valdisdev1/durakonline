@@ -312,6 +312,20 @@ export async function getRoomView(id: string, tokenHash: string | null): Promise
   return buildView(row, me);
 }
 
+/**
+ * Long-poll helper: waits until the room's version moves past `since` (or the
+ * room disappears), checking a tiny indexed query every `intervalMs`.
+ * Returns early on timeout or when the client disconnects.
+ */
+export async function waitForChange(id: string, since: number, maxMs: number, signal?: AbortSignal, intervalMs = 200) {
+  const deadline = Date.now() + maxMs;
+  while (Date.now() < deadline && !signal?.aborted) {
+    const rows = await query<{ version: number }>("SELECT version FROM rooms WHERE id = $1", [id]);
+    if (!rows[0] || rows[0].version !== since) return;
+    await new Promise((r) => setTimeout(r, intervalMs));
+  }
+}
+
 export type RoomAction = Action | { type: "start" } | { type: "leave" } | { type: "kick"; playerId: string };
 
 export async function roomAction(id: string, tokenHash: string | null, action: RoomAction): Promise<RoomView | null> {

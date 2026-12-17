@@ -60,9 +60,10 @@ npm run typecheck
 
 ## How it works
 
-- **Realtime on serverless.** Vercel functions can't keep WebSockets open, so clients poll the room.
-  They poll about every 1.2 s during a game, every 2.5 s while waiting, and every 8 s or more when the tab is hidden.
-  All state lives in Postgres.
+- **Realtime on serverless.** Vercel functions can't keep WebSockets open, so the room page uses long polling.
+  Each request names the version of the room it has already seen. The server holds it open for up to 15 s and
+  replies within about 200 ms of any change. Your own moves are drawn immediately, before the server answers.
+  Hidden tabs fall back to a plain fetch every 8 s. All state lives in Postgres.
   Each move runs in a transaction that takes a `SELECT … FOR UPDATE` lock on the room row,
   so moves sent at the same moment can't corrupt the game.
 - **Hidden information.** The server filters the state for each player. You only receive your own hand,
@@ -90,7 +91,8 @@ app/admin/...       admin dashboard, live room view, game history replay
 
 - There is no turn timer. If a player stops responding, the host can remove them once they've been offline for 30 s
   (this ends the game), or an admin can cancel the game.
-- Polling costs one function call per player every ~1.2 s while a game is running. That is fine for friends and small
-  groups on the Hobby plan. For heavy traffic, replace polling with a push service (Pusher, Ably or Supabase Realtime)
-  that sends a "room changed" message, and keep everything else as it is.
+- Long polling uses one function call per player per change (or every 15 s when nothing happens). While it waits,
+  the function runs a tiny `SELECT version` query every 200 ms. With Vercel's Fluid compute, waiting time is cheap.
+  For heavy traffic, replace it with a push service (Pusher, Ably or Supabase Realtime) that sends a
+  "room changed" message, and keep everything else as it is.
 - When someone leaves or is kicked mid-game, the game ends with no loser.

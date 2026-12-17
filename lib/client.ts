@@ -46,23 +46,28 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
  * Polls `fn` repeatedly. `delay` is re-evaluated after every call so callers can
  * poll faster during a game and slower when idle; hidden tabs poll rarely.
  */
-export function usePolling(fn: () => Promise<void>, delay: () => number, deps: unknown[]) {
+export function usePolling(fn: () => Promise<void>, delay: (failed: boolean) => number, deps: unknown[]) {
   const fnRef = useRef(fn);
   const delayRef = useRef(delay);
   fnRef.current = fn;
   delayRef.current = delay;
   useEffect(() => {
     let stopped = false;
+    let running = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
+      if (running) return;
+      running = true;
+      let failed = false;
       try {
         await fnRef.current();
       } catch {
-        /* surfaced by the caller */
+        failed = true; // the caller surfaces its own errors; we just back off
       }
+      running = false;
       if (stopped) return;
-      const d = document.hidden ? Math.max(8000, delayRef.current()) : delayRef.current();
-      timer = setTimeout(tick, d);
+      const d = delayRef.current(failed);
+      timer = setTimeout(tick, document.hidden ? Math.max(8000, d) : d);
     };
     const onVisible = () => {
       if (!document.hidden) {
