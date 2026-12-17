@@ -43,6 +43,19 @@ export function Card({
   );
 }
 
+/** The face-up trump card lying sideways under the deck; rank and suit sit upright on the exposed end. */
+export function TrumpCard({ code }: { code: CardCode }) {
+  const s = suitOf(code);
+  return (
+    <div className={`card trump-card ${s === "H" || s === "D" ? "red" : "black"}`} title={`Trump: ${rankLabel(code)}${SUIT_SYMBOL[s]}`}>
+      <span className="trump-face">
+        <span className="trump-rank">{rankLabel(code)}</span>
+        <span className="trump-suit">{SUIT_SYMBOL[s]}</span>
+      </span>
+    </div>
+  );
+}
+
 export function CardBack({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
   return <div className={`card card-${size} back`} />;
 }

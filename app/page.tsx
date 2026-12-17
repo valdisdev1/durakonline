@@ -150,8 +150,8 @@ export default function Lobby() {
             <label>
               Game type
               <select value={settings.variant} onChange={(e) => update({ variant: e.target.value as GameSettings["variant"] })}>
-                <option value="podkidnoy">Throw-in (Podkidnoy)</option>
-                <option value="perevodnoy">Transfer (Perevodnoy)</option>
+                <option value="podkidnoy" title="Podkidnoy">Throw-in</option>
+                <option value="perevodnoy" title="Perevodnoy">Transfer</option>
               </select>
             </label>
             <label>

@@ -51,7 +51,10 @@ input, select {
   padding: 8px 10px; font-size: 15px; font-family: inherit;
 }
 input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-.form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+/* Let the controls shrink to their column instead of their longest option's width. */
+.form-grid > label { min-width: 0; }
+.form-grid select, .form-grid input { width: 100%; min-width: 0; text-overflow: ellipsis; }
 
 .btn {
   display: inline-flex; align-items: center; gap: 6px; justify-content: center;
@@ -115,11 +118,17 @@ table.list tr:hover td { background: #1a2620; }
 .fan .card { margin-left: -26px; }
 .fan .card:first-child { margin-left: 0; }
 
-.middle { flex: 1; display: grid; grid-template-columns: 110px 1fr 90px; gap: 12px; align-items: center; }
-.deck { position: relative; height: 120px; display: flex; align-items: center; justify-content: center; }
-.deck .trump { position: absolute; transform: rotate(90deg); left: 30px; }
-.deck .stack-card { position: relative; z-index: 1; }
-.deck .count { position: absolute; bottom: -6px; z-index: 2; background: rgba(0,0,0,.6); padding: 1px 8px; border-radius: 999px; font-size: 12px; }
+.middle { flex: 1; display: grid; grid-template-columns: 124px 1fr 90px; gap: 12px; align-items: center; }
+/* Deck: face-down stack on the left, the trump card lying sideways under it. The trump's
+   exposed right end shows its rank and suit upright. */
+.deck { position: relative; width: 118px; height: 128px; display: flex; align-items: center; justify-content: center; }
+.deck .stack-card { position: absolute; left: 4px; top: 16px; z-index: 1; }
+.deck .trump { position: absolute; left: 24px; top: 29px; }
+.trump-card { width: 92px; height: 62px; box-shadow: 0 0 0 2px var(--accent), 0 2px 6px rgba(0,0,0,.5); }
+.trump-face { position: absolute; right: 6px; top: 0; bottom: 0; width: 38px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+.trump-rank { font-size: 16px; }
+.trump-suit { font-size: 28px; }
+.deck .count { position: absolute; left: 35px; top: 108px; transform: translateX(-50%); z-index: 2; background: rgba(0,0,0,.6); padding: 1px 8px; border-radius: 999px; font-size: 12px; }
 .trump-only { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; }
 .trump-big { font-size: 34px; line-height: 1; }
 .tablecards { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; align-content: center; min-height: 140px; }

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { api, ApiError, getSavedName, saveName, usePolling } from "@/lib/client";
 import type { RoomView } from "@/lib/rooms";
 import type { Card as CardCode } from "@/lib/durak";
-import { Card, CardBack, CardText, SuitText } from "@/components/Card";
+import { Card, CardBack, CardText, SuitText, TrumpCard } from "@/components/Card";
 import { describeEvent } from "@/components/describe";
 import { settingsSummary } from "@/components/settings";
 
@@ -346,7 +346,7 @@ function GameTable({
           {g.deckCount > 0 ? (
             <>
               <div className="trump">
-                <Card code={g.trumpCard} size="md" />
+                <TrumpCard code={g.trumpCard} />
               </div>
               {g.deckCount > 1 && (
                 <div className="stack-card">
@@ -380,9 +380,6 @@ function GameTable({
         <div className="discard">
           <div className="pile">{g.discardCount > 0 ? "🂠" : ""}</div>
           Discard: {g.discardCount}
-          <div className="small" style={{ marginTop: 6 }}>
-            Trump <SuitText suit={g.trumpSuit} />
-          </div>
         </div>
       </div>
 
