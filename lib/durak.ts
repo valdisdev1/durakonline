@@ -7,12 +7,16 @@ export type Card = string;
 export type Variant = "podkidnoy" | "perevodnoy";
 export type ThrowIn = "all" | "neighbors";
 
+export const CARD_BACKS = ["red", "blue", "green", "purple", "black", "gold"] as const;
+export type CardBackColor = (typeof CARD_BACKS)[number];
+
 export interface GameSettings {
   maxPlayers: number; // 2..6
   deckSize: 24 | 36 | 52;
   variant: Variant; // throw-in only, or with transfers
   throwIn: ThrowIn; // who may throw extra cards at the defender
   firstBoutLimit: 5 | 6; // max attack cards in the very first bout
+  cardBack?: CardBackColor; // cosmetic; missing in rooms created before it existed
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -21,6 +25,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   variant: "podkidnoy",
   throwIn: "all",
   firstBoutLimit: 5,
+  cardBack: "red",
 };
 
 export const HAND_SIZE = 6;
@@ -133,6 +138,7 @@ export function normalizeSettings(input: Partial<GameSettings> | undefined): Gam
     variant: s.variant === "perevodnoy" ? "perevodnoy" : "podkidnoy",
     throwIn: s.throwIn === "neighbors" ? "neighbors" : "all",
     firstBoutLimit: Number(s.firstBoutLimit) === 6 ? 6 : 5,
+    cardBack: CARD_BACKS.find((c) => c === s.cardBack) ?? "red",
   };
 }
 

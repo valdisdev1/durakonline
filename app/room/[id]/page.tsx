@@ -7,6 +7,7 @@ import { api, ApiError, getSavedName, saveName, usePolling } from "@/lib/client"
 import type { RoomView } from "@/lib/rooms";
 import type { Card as CardCode } from "@/lib/durak";
 import { Card, CardBack, CardText, SuitText, TrumpCard } from "@/components/Card";
+import { ThrownCard } from "@/components/ThrownCard";
 import { describeEvent } from "@/components/describe";
 import { settingsSummary } from "@/components/settings";
 
@@ -251,6 +252,20 @@ function GameTable({
   const me = view.me?.id;
   const names = useMemo(() => Object.fromEntries(view.players.map((p) => [p.id, p.name])), [view.players]);
   const isHost = !!me && view.room.hostId === me;
+  const back = view.room.settings.cardBack ?? "red";
+
+  // Where our last clicked hand card was, so it can fly from there to the table.
+  const handClick = useRef<DOMRect | null>(null);
+  const ready = useRef(false);
+  useEffect(() => {
+    ready.current = true;
+  }, []);
+  // Who played each card. Our own move isn't in the log until the server confirms it.
+  const playedBy = useMemo(() => {
+    const by: Record<CardCode, string> = {};
+    for (const e of view.log) if (e.card && e.playerId && e.type !== "start") by[e.card] = e.playerId;
+    return by;
+  }, [view.log]);
 
   if (!g) {
     return (
@@ -301,6 +316,7 @@ function GameTable({
   else if (me === g.defender) {
     if (g.phase === "taking") status = "You are taking — others may throw in more cards";
     else if (g.table.length === 0) status = `${names[g.attacker]} is about to attack you`;
+    else if (g.table.every((t) => t.d)) status = "All beaten — waiting for the others to throw in or click Done";
     else status = selected ? "Click a highlighted card on the table to beat it" : "Defend: pick a card from your hand, or take";
   } else if (me === g.attacker && g.table.length === 0) status = "Your attack — play any card";
   else if (g.phase === "taking")
@@ -326,7 +342,7 @@ function GameTable({
         {opponents.map((p) => {
           const n = g.handCounts[p] ?? 0;
           return (
-            <div key={p} className={`seat ${!finished && (p === g.defender || (p === g.attacker && g.table.length === 0)) ? "active" : ""}`}>
+            <div key={p} data-seat={p} className={`seat ${!finished && (p === g.defender || (p === g.attacker && g.table.length === 0)) ? "active" : ""}`}>
               <div className="name">
                 <span className={`dot ${online(p) ? "on" : ""}`} />
                 {names[p] ?? "(left)"}
@@ -334,7 +350,7 @@ function GameTable({
               </div>
               <div className="fan">
                 {Array.from({ length: Math.min(n, 12) }, (_, i) => (
-                  <CardBack key={i} size="sm" />
+                  <CardBack key={i} size="sm" color={back} />
                 ))}
               </div>
               <div className="badges">{seat(p)}</div>
@@ -352,7 +368,7 @@ function GameTable({
               </div>
               {g.deckCount > 1 && (
                 <div className="stack-card">
-                  <CardBack size="md" />
+                  <CardBack size="md" color={back} />
                 </div>
               )}
               <div className="count">{g.deckCount}</div>
@@ -372,15 +388,18 @@ function GameTable({
           {g.table.length === 0 && !finished && <span className="muted">Table is empty</span>}
           {finished && <ResultBanner view={view} />}
           {g.table.map((t, i) => (
-            <div key={i} className={`pair ${defendTargets.includes(i) ? "target" : ""}`} onClick={() => clickPair(i)}>
-              <Card code={t.a} />
-              {t.d && <Card code={t.d} />}
+            <div key={t.a} className={`pair ${defendTargets.includes(i) ? "target" : ""}`} onClick={() => clickPair(i)}>
+              {[t.a, t.d].map((c) => {
+                if (!c) return null;
+                const from = playedBy[c] ?? me;
+                return <ThrownCard key={c} code={c} from={from} isMe={!!me && from === me} handClick={handClick} ready={ready} />;
+              })}
             </div>
           ))}
         </div>
 
         <div className="discard">
-          <div className="pile">{g.discardCount > 0 ? "🂠" : ""}</div>
+          <div className="pile">{g.discardCount > 0 && <CardBack size="md" color={back} />}</div>
           Discard: {g.discardCount}
         </div>
       </div>
@@ -413,7 +432,14 @@ function GameTable({
 
       {inGame && (
         <>
-          <div className="myhand">
+          <div
+            className="myhand"
+            data-seat={me}
+            onClickCapture={(e) => {
+              const el = (e.target as HTMLElement).closest(".card");
+              if (el) handClick.current = el.getBoundingClientRect();
+            }}
+          >
             {g.myHand.map((c) => {
               const playable = m.attack.includes(c) || !!m.defend[c] || m.transfer.includes(c);
               return (

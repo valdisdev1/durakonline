@@ -1,4 +1,4 @@
-import { rankLabel, suitOf, SUIT_SYMBOL, type Card as CardCode } from "@/lib/durak";
+import { rankLabel, suitOf, SUIT_SYMBOL, type Card as CardCode, type CardBackColor } from "@/lib/durak";
 
 export function Card({
   code,
@@ -56,8 +56,8 @@ export function TrumpCard({ code }: { code: CardCode }) {
   );
 }
 
-export function CardBack({ size = "md" }: { size?: "sm" | "md" | "lg" }) {
-  return <div className={`card card-${size} back`} />;
+export function CardBack({ size = "md", color = "red" }: { size?: "sm" | "md" | "lg"; color?: CardBackColor }) {
+  return <div className={`card card-${size} back back-${color}`} />;
 }
 
 export function CardText({ code }: { code: CardCode }) {

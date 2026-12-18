@@ -14,6 +14,8 @@ Built with Next.js 16 (App Router) and Postgres, and made to deploy on Vercel.
   - Deck: 24, 36 or 52 cards.
   - Who can throw in: everyone, or neighbours only.
   - First bout limit: 5 or 6 cards.
+  - Card back colour: red, blue, green, purple, black or gold.
+- **Colour themes.** Five themes, picked with the palette button in the top right and remembered on each device.
 - **Gameplay.**
   - Lowest trump attacks first.
   - The defender can beat, take or transfer.

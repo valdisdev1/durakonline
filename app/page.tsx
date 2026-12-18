@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, getSavedName, saveName, usePolling } from "@/lib/client";
-import { DEFAULT_SETTINGS, maxPlayersForDeck, type GameSettings } from "@/lib/durak";
+import { CARD_BACKS, DEFAULT_SETTINGS, maxPlayersForDeck, type GameSettings } from "@/lib/durak";
 import type { LobbyRoom } from "@/lib/rooms";
 import { settingsSummary } from "@/components/settings";
+import { CardBack } from "@/components/Card";
 
 export default function Lobby() {
   const router = useRouter();
@@ -86,7 +87,7 @@ export default function Lobby() {
               <tr>
                 <th>Room</th>
                 <th>Players</th>
-                <th>Rules</th>
+                <th className="hide-sm">Rules</th>
                 <th></th>
               </tr>
             </thead>
@@ -106,7 +107,7 @@ export default function Lobby() {
                       {r.playerCount}/{r.settings.maxPlayers}{" "}
                       {r.status === "playing" ? <span className="chip gold">playing</span> : <span className="chip green">waiting</span>}
                     </td>
-                    <td>
+                    <td className="hide-sm">
                       <div className="row" style={{ gap: 4 }}>
                         {settingsSummary(r.settings).map((s) => (
                           <span key={s} className="chip">
@@ -187,6 +188,14 @@ export default function Lobby() {
               </select>
             </label>
           </div>
+          <fieldset className="back-picker">
+            <legend>Card back</legend>
+            {CARD_BACKS.map((c) => (
+              <button key={c} type="button" aria-label={`${c} card back`} aria-pressed={settings.cardBack === c} title={c} onClick={() => update({ cardBack: c })}>
+                <CardBack size="sm" color={c} />
+              </button>
+            ))}
+          </fieldset>
           <button className="btn primary big" disabled={creating}>
             {creating ? "Creating…" : "Create room"}
           </button>
