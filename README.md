@@ -18,7 +18,8 @@ Built with Next.js 16 (App Router) and Postgres, and made to deploy on Vercel.
   - Lowest trump attacks first.
   - The defender can beat, take or transfer.
   - Other players can throw in cards up to the limits.
-  - A bout ends on its own once nobody can add more cards.
+  - A bout ends when every attacker has pressed Done. Players are never skipped for lacking a matching card, since that would
+    reveal their hand. Only an empty hand or a reached card limit, which everyone can see, skips the button.
   - Hands refill in the correct order.
   - The last player holding cards is the durak, or the game is a draw.
 - **Players.**

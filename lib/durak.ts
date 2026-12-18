@@ -311,7 +311,15 @@ export function legalMoves(state: GameState, p: string): LegalMoves {
     }
     moves.take = unbeatenCount(state) > 0;
   }
-  moves.pass = state.table.length > 0 && p !== state.defender && throwers(state).includes(p) && !state.passed.includes(p);
+  // Offered whether or not the player holds a matching card. Not offered while the defender still
+  // has cards to beat: their next action (beat or take) would clear the pass anyway.
+  moves.pass =
+    state.table.length > 0 &&
+    (state.phase === "taking" || unbeatenCount(state) === 0) &&
+    p !== state.defender &&
+    hasCards(state, p) &&
+    throwers(state).includes(p) &&
+    !state.passed.includes(p);
   return moves;
 }
 
@@ -383,11 +391,14 @@ export function applyAction(
   return { state, events };
 }
 
-/** Ends the bout once nobody can or wants to add more cards. */
+/**
+ * Ends the bout once every thrower has said "done". Players are only skipped for reasons everyone
+ * can see (empty hand, card limit reached). Never skip someone for lacking a matching card: ending
+ * the bout early would reveal that to the table.
+ */
 function maybeResolveBout(state: GameState, events: GameEvent[]) {
   if (state.table.length === 0 || state.phase === "finished") return;
-  const done = (p: string) => state.passed.includes(p) || playableAttackCards(state, p).length === 0;
-  const allDone = throwers(state).every(done);
+  const allDone = !roomForMoreCards(state) || throwers(state).every((p) => state.passed.includes(p) || !hasCards(state, p));
   if (state.phase === "taking") {
     if (allDone) endBout(state, events, true);
     return;

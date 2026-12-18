@@ -8,6 +8,7 @@ import { AdminGate, fmtDuration, fmtTime } from "@/components/AdminGate";
 import { Card, CardText } from "@/components/Card";
 import { describeEvent } from "@/components/describe";
 import { settingsSummary } from "@/components/settings";
+import { GameStatus } from "@/components/GameStatus";
 import { sortHand, suitOf, type GameEvent, type GameSettings, type TablePair } from "@/lib/durak";
 
 interface GameRecord {
@@ -110,7 +111,7 @@ function GameHistory() {
         </button>
       </div>
       <div className="row">
-        <span className={`chip ${game.status === "finished" ? "green" : game.status === "playing" ? "gold" : "red"}`}>{game.status}</span>
+        <GameStatus status={game.status} reason={game.end_reason} />
         {game.loser_name && <span className="chip red">durak: {game.loser_name}</span>}
         {game.end_reason && <span className="chip">{game.end_reason}</span>}
         <span className="chip">{game.move_count} events</span>
@@ -159,6 +160,12 @@ function GameHistory() {
                 {describeEvent(e.data, names, true)}
               </button>
             ))}
+            {(game.status === "cancelled" || game.status === "abandoned") && (
+              <div className="error small" style={{ marginTop: 6 }}>
+                ⛔ Game stopped mid-game: {game.end_reason ?? game.status}
+                <div className="muted">{fmtTime(game.ended_at)}</div>
+              </div>
+            )}
           </div>
         </section>
 

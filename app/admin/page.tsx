@@ -5,6 +5,7 @@ import Link from "next/link";
 import { api, usePolling } from "@/lib/client";
 import { AdminGate, adminLogout, fmtDuration, fmtTime } from "@/components/AdminGate";
 import { settingsSummary } from "@/components/settings";
+import { GameStatus } from "@/components/GameStatus";
 import type { GameSettings } from "@/lib/durak";
 
 interface AdminRoom {
@@ -266,8 +267,8 @@ function GamesTab() {
           <option value="">All statuses</option>
           <option value="playing">Playing</option>
           <option value="finished">Finished</option>
-          <option value="cancelled">Cancelled</option>
-          <option value="abandoned">Abandoned</option>
+          <option value="cancelled">Stopped by admin</option>
+          <option value="abandoned">Abandoned (left / inactive)</option>
         </select>
       </div>
       {error && <div className="error">{error}</div>}
@@ -301,7 +302,7 @@ function GamesTab() {
                 </td>
                 <td className="small">{g.players.map((p) => p.name).join(", ")}</td>
                 <td>
-                  <span className={`chip ${g.status === "finished" ? "green" : g.status === "playing" ? "gold" : "red"}`}>{g.status}</span>
+                  <GameStatus status={g.status} reason={g.end_reason} />
                   {g.end_reason && g.status !== "finished" && <div className="small muted">{g.end_reason}</div>}
                 </td>
                 <td>{g.loser_name ?? (g.status === "finished" ? "draw" : "—")}</td>

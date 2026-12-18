@@ -25,6 +25,21 @@ assert(!beats("7S", "6S", "H"), "lower same suit loses");
 assert(beats("AS", "6H", "H"), "trump beats non-trump");
 assert(!beats("6H", "AS", "H"), "non-trump can't beat trump");
 
+// A thrower without a matching card must not be skipped, and is still offered "done".
+{
+  let { state } = createGame(["a", "b", "c"], { deckSize: 36, variant: "podkidnoy", throwIn: "all", maxPlayers: 3, firstBoutLimit: 5 }, rng);
+  state = { ...state, trumpSuit: "H", attacker: "a", defender: "b", hands: { a: ["6S", "9D"], b: ["7S", "KD"], c: ["QC", "JC"] } };
+  state = applyAction(state, "a", { type: "attack", card: "6S" }).state;
+  assert(!legalMoves(state, "c").pass, "no done button while a card is unbeaten");
+  state = applyAction(state, "b", { type: "defend", card: "7S", target: 0 }).state;
+  assert(state.table.length === 1, "bout waits although nobody can throw in");
+  assert(legalMoves(state, "a").pass && legalMoves(state, "c").pass, "both attackers must confirm");
+  state = applyAction(state, "a", { type: "pass" }).state;
+  assert(state.table.length === 1, "bout still waits for c");
+  state = applyAction(state, "c", { type: "pass" }).state;
+  assert(state.table.length === 0 && state.boutNo === 2, "bout ends after everyone is done");
+}
+
 const results = { games: 0, draws: 0, moves: 0, transfers: 0 };
 const configs: GameSettings[] = [];
 for (const deckSize of [24, 36, 52] as const)

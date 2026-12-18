@@ -303,8 +303,10 @@ function GameTable({
     else if (g.table.length === 0) status = `${names[g.attacker]} is about to attack you`;
     else status = selected ? "Click a highlighted card on the table to beat it" : "Defend: pick a card from your hand, or take";
   } else if (me === g.attacker && g.table.length === 0) status = "Your attack — play any card";
-  else if (g.phase === "taking") status = `${names[g.defender]} is taking${m.attack.length ? " — throw in more or click Done" : ""}`;
-  else if (m.attack.length) status = "You can throw in a card or click Done";
+  else if (g.phase === "taking")
+    status = `${names[g.defender]} is taking${m.attack.length ? " — throw in more or click Done" : m.pass ? " — click Done to continue" : ""}`;
+  else if (m.attack.length) status = m.pass ? "You can throw in a card or click Done" : "You can throw in a card";
+  else if (m.pass) status = "Nothing to throw in — click Done (the others can't tell)";
   else status = `${names[g.attacker]} → ${names[g.defender]}`;
 
   const seat = (p: string) => {
